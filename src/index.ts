@@ -30,7 +30,7 @@ export * from "./PrescribedDisplacement";
 export * from "./Domain";
 export * from "./Solver";
 export * from "./Material";
-//export * from  './EigenValueDynamicSolver';
+export * from "./ModalSolver";
 export * from "./LinearStaticSolver";
 export * from "./CrossSection";
 export * from "./LoadCase";

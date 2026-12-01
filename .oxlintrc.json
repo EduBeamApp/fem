@@ -26,13 +26,9 @@
         "unicorn/consistent-function-scoping": "off",
         "unicorn/no-array-sort": "off",
         "vitest/valid-title": "off",
-        "vitest/no-conditional-expect": "off"
+        "vitest/no-conditional-expect": "off",
+        "vitest/expect-expect": ["error", { "assertFunctionNames": ["expect", "expectRelative"] }]
       }
-    },
-    {
-      // Untested so far (0 % coverage); it prints its progress and reuses loop names. Tidy it once it has tests.
-      "files": ["src/EigenValueDynamicSolver.ts"],
-      "rules": { "no-console": "off", "no-shadow": "off" }
     },
     {
       // The base class's untyped placeholders are public API: typing them is an API change for a later release.

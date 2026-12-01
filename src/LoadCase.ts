@@ -25,10 +25,6 @@ export class LoadCase {
   r: math.Matrix = math.zeros(0) as math.Matrix;
   // vector of reactions
   R: math.Matrix = math.zeros(0) as math.Matrix;
-  // omegas
-  eigenNumbers: number[] = [];
-  eigenVectors: math.Matrix[] = [];
-
   solved = false;
 
   /**

@@ -10,7 +10,6 @@ export abstract class Solver {
   neq!: number; // number of unknowns
   pneq!: number; // number of prescribed unknowns
   k!: math.Matrix;
-  m!: math.Matrix;
   f!: math.MathCollection | number[] | number[][];
   loadCases = new Array<LoadCase>();
   codeNumberGenerated: boolean = false;

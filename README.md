@@ -41,13 +41,30 @@ beam.computeBendingMomentAt(lc, 3); // 54000 N·m, qL²/8
 beam.computeShearForceAt(lc, 0); // 36000 N, qL/2
 ```
 
+## Natural frequencies
+
+```ts
+import { ModalSolver } from "@edubeam/fem";
+
+const modal = new ModalSolver();
+// ...the same materials (with density d), cross sections, nodes and members as above
+modal.solve();
+
+const [first] = modal.modes; // lowest first
+first.frequency; // Hz; also omega [rad/s] and period [s]
+beam.computeGlobalModeShape(first, 10); // { u, w } at 11 points along the member
+```
+
+Mass comes from each material's density and each cross section's area: a consistent mass matrix
+by default, or a lumped one with `modal.lumpedMass = true`. Supports are held; loads play no part.
+
 The model lies in the x–z plane with z pointing down; sagging moments are positive; positions
 along a member are in metres from its first node.
 
 ## What's in it
 
-- **Analysis:** `LinearStaticSolver`, with any number of load cases. (An eigenvalue solver for natural
-  frequencies is in the source but not yet exported.)
+- **Analysis:** `LinearStaticSolver`, with any number of load cases, and `ModalSolver` for natural
+  frequencies and mode shapes.
 - **Elements:** `Beam2D`, a two-node Timoshenko beam with optional end hinges.
 - **Loads:** nodal forces and moments, point and line loads along members (uniform and
   trapezoidal), temperature, prescribed displacements.

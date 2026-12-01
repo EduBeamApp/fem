@@ -4,14 +4,27 @@ import { Domain } from "./Domain";
 import { LoadCase } from "./LoadCase";
 import { DofID, LabelType } from ".";
 import { Element } from "./Element";
+import type { Mode } from "./ModalSolver";
+
+/** 4-point Gauss-Legendre points and weights on [0, 1], as [xi, weight]. */
+const GAUSS_4: readonly (readonly [number, number])[] = (() => {
+  const a = Math.sqrt(3 / 7 - (2 / 7) * Math.sqrt(6 / 5));
+  const b = Math.sqrt(3 / 7 + (2 / 7) * Math.sqrt(6 / 5));
+  const wa = (18 + Math.sqrt(30)) / 36;
+  const wb = (18 - Math.sqrt(30)) / 36;
+  return [
+    [(1 - b) / 2, wb / 2],
+    [(1 - a) / 2, wa / 2],
+    [(1 + a) / 2, wa / 2],
+    [(1 + b) / 2, wb / 2],
+  ];
+})();
 
 /**
  * Implementation of Timoshenko beam element in 2D (xz plane)
  */
 export class Beam2D extends Element {
   hinges: [boolean, boolean]; // indicates element hinges
-
-  diagonalMassMatrix = false;
 
   /**
    * Constructor
@@ -263,67 +276,47 @@ export class Beam2D extends Element {
   }
 
   /**
-   * Computes Beam2D local stifness matrix
-   * @param retCondenseSubMats when true, extended info on condensed DOFs is provided
+   * Local mass matrix, from the translational inertia rho*A only (rotary inertia is left out, as is
+   * usual for frames). The consistent one integrates the member's own displacement shapes, so it
+   * follows the stiffness: the classic 156/22/54/13 matrix for a slender member, the Timoshenko
+   * shapes for a deep one, and at a hinge the shape the stiffness condensed the end rotation into.
+   * @param lumped half the mass at each end, plus a small rotational inertia (rho*A*l^3/78)
    */
-  computeLocalMassMatrix(retCondenseSubMats: boolean = false) {
-    const geo = this.computeGeo();
-    const mat = this.getMaterial();
-    const cs = this.getCS();
+  computeLocalMassMatrix(lumped = false): math.Matrix {
+    const l = this.computeGeo().l;
+    const mass = this.getMaterial().d * this.getCS().a * l;
 
-    //var ea = mat.e*cs.a;
-    // var eiy = mat.e*cs.iy;
-    const l = geo.l;
-    const l2 = l * l;
-    //var fi=12.*eiy/(cs.k*mat.g*cs.a*l*l);
-    //var fi2= fi*fi;
-    /*const M_CT = math.matrix([
-            [0, 0, 0, 0, 0, 0],
-            [0, 13/35+7/10*fi+1/3*fi2,         (11/210+11/120*fi+1/24*fi2)*l, 0, 9/70+3/10*fi+1/6*fi2,        -(13/420+3/40*fi+1/24*fi2)*l],
-            [0, (11/210+11/120*fi+1/24*fi2)*l, (1/105+1/60*fi+1/120*fi2)*l2,  0, (13/420+3/40*fi+1/24*fi2)*l, -(1/140+1/60*fi+1/120*fi2)*l2],
-            [0, 0, 0, 0, 0, 0],
-            [0, 9/70+3/10*fi+1/6*fi2,          (13/420+3/40*fi+1/24*fi2)*l,   0, 13/35+7/10*fi+1/3*fi2,        (11/210+11/120*fi+1/24*fi2)*l],
-            [0, -(13/420+3/40*fi+1/24*fi2)*l,  -(1/140+1/60*fi+1/120*fi2)*l2, 0, (11/210+11/120*fi+1/24*fi2)*l, (1/105+1/60*fi+1/120*fi2)*l2],     
-        ]);
+    if (lumped) {
+      const r = (mass * l * l) / 78;
+      // A hinged end's rotation is not the node's: the member puts no rotational inertia on it.
+      const diagonal = [mass / 2, mass / 2, this.hinges[0] ? 0 : r, mass / 2, mass / 2, this.hinges[1] ? 0 : r];
+      return math.diag(diagonal) as math.Matrix;
+    }
 
-        const M_CR = math.matrix([
-            [0, 0, 0, 0, 0, 0],
-            [0, 6/5, (1/10-1/2*fi)*l, 0, -6/5, (1/10-1/2*fi)*l],
-            [0, (1/10-1/2*fi)*l, (2/15+1/6*fi+1/3*fi2)*l2, 0, -(1/10-1/2*fi)*l, -(1/30+1/6*fi-1/6*fi2)*l2],
-            [0, 0, 0, 0, 0, 0],
-            [0, -6/5, -(1/10-1/2*fi)*l, 0, 6/5, -(1/10-1/2*fi)*l],
-            [0, (1/10-1/2*fi)*l, -(1/30+1/6*fi-1/6*fi2)*l2, 0, -(1/10-1/2*fi)*l, (2/15+1/6*fi+1/3*fi2)*l2]
-        ]);
+    // Products of the cubic shapes are of degree 6, which 4-point Gauss integrates exactly.
+    const m = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => 0));
+    for (const [xi, weight] of GAUSS_4) {
+      const [n1, n2, n3, n4] = this.computeEndShapes(xi);
+      const nu = [1 - xi, 0, 0, xi, 0, 0];
+      const nw = [0, n1, n2, 0, n3, n4];
+      for (let i = 0; i < 6; i++) {
+        for (let j = 0; j < 6; j++) m[i][j] += weight * mass * (nu[i] * nu[j] + nw[i] * nw[j]);
+      }
+    }
+    const answer = math.matrix(m);
+    if (!this.hasHinges()) return answer;
 
-        return math.add(math.multiply((mat.d*cs.a*l)/((1+fi)*(1+fi)),M_CT), math.multiply(mat.d*cs.iy/((1+fi)*(1+fi)*l),M_CR));*/
-
-    // Consistent mass matrix
-    if (!this.diagonalMassMatrix)
-      return math.multiply(
-        (mat.d * cs.a * l) / 420,
-        math.matrix([
-          [140, 0, 0, 70, 0, 0],
-          [0, 156, -22 * l, 0, 54, 13 * l],
-          [0, -22 * l, 4 * l * l, 0, -13 * l, -3 * l * l],
-          [70, 0, 0, 140, 0, 0],
-          [0, 54, -13 * l, 0, 156, 22 * l],
-          [0, 13 * l, -3 * l * l, 0, 22 * l, 4 * l * l],
-        ])
-      );
-
-    // Diagonal mass matrix
-    const alpha = 1 / 78;
-    return math.multiply(
-      mat.d * cs.a * l,
-      math.matrix([
-        [1 / 2, 0, 0, 0, 0, 0],
-        [0, 1 / 2, 0, 0, 0, 0],
-        [0, 0, alpha * l2, 0, 0, 0],
-        [0, 0, 0, 1 / 2, 0, 0],
-        [0, 0, 0, 0, 1 / 2, 0],
-        [0, 0, 0, 0, 0, alpha * l2],
-      ])
+    // r_b = -kbb^-1 kab^T r_a, so r = t r_a and the condensed mass is t^T M t.
+    const { a, b, kab, kbb } = condensation(this.computeLocalStiffnessMtrx(true));
+    let t = math.zeros(6, a.length) as math.Matrix;
+    t = math.subset(t, math.index(a, math.range(0, a.length)), math.identity(a.length));
+    t = math.subset(
+      t,
+      math.index(b, math.range(0, a.length)),
+      math.multiply(math.multiply(math.inv(kbb), math.transpose(kab)), -1)
     );
+    const condensed = math.multiply(math.multiply(math.transpose(t), answer), t);
+    return math.subset(math.zeros(6, 6) as math.Matrix, math.index(a, a), condensed);
   }
 
   /**
@@ -337,13 +330,12 @@ export class Beam2D extends Element {
   }
 
   /**
-   * Evaluate element mass matrix in global c.s.
+   * Mass matrix in global axes.
+   * @param lumped see computeLocalMassMatrix
    */
-  computeMassMatrix() {
-    const ml = this.computeLocalMassMatrix();
+  computeMassMatrix(lumped = false): math.Matrix {
     const t = this.computeT();
-    const m = math.multiply(math.multiply(math.transpose(t), ml), t);
-    return m;
+    return math.multiply(math.multiply(math.transpose(t), this.computeLocalMassMatrix(lumped)), t);
   }
 
   /**
@@ -486,79 +478,43 @@ export class Beam2D extends Element {
   }
 
   /**
-   * Computes element end displacement vector (in element local c.s.)
-   * @param r global vector of unknowns
+   * End displacements in the member's local axes for a vibration mode. Rotations at hinges are
+   * recovered as the stiffness condensed them; no member loads act in a mode.
    */
-  computeEndDisplacementEigenMode(lc: LoadCase, ntheig: number) {
-    const t = this.computeT();
+  computeModeEndDisplacement(mode: Mode): number[] {
     const loc = this.getLocationArray();
-    let rloc = math.multiply(t, math.subset(lc.eigenVectors[ntheig], math.index(loc)));
+    const rg = loc.map((code) => mode.shape[code]);
+    const rl = (math.multiply(this.computeT(), rg) as math.Matrix).toArray() as number[];
+    if (!this.hasHinges()) return rl;
 
-    if (this.hasHinges()) {
-      const stiffrec = condensation(this.computeLocalStiffnessMtrx(true));
-      const bl = math.zeros(6);
-      if (this.hasHinges()) {
-        // re[ix_(b)] = dot(linalg.inv(kbb), -bl[ix_(b)] - dot(kab.transpose(), re[ix_(a)] ) )
-
-        rloc = math.subset(
-          rloc,
-          math.index(stiffrec.b),
-          math.multiply(
-            math.inv(stiffrec.kbb),
-            math.multiply(
-              math.add(
-                math.subset(bl, math.index(stiffrec.b)),
-                math.squeeze(math.multiply(math.transpose(stiffrec.kab), math.subset(rloc, math.index(stiffrec.a))))
-              ),
-              -1.0
-            )
-          )
-        );
-      }
-    }
-    return rloc;
+    const { a, b, kab, kbb } = condensation(this.computeLocalStiffnessMtrx(true));
+    const ra = a.map((i) => rl[i]);
+    const rb = math.multiply(math.multiply(math.inv(kbb), math.transpose(kab)), ra) as math.Matrix;
+    b.forEach((i, j) => (rl[i] = -(rb.get([j]) as number)));
+    return rl;
   }
 
   /**
-   * Computes nseg+1 values of local deflections
-   * @param lc reference to load case
-   * @param nseg deflection will be evaluated in nseg+1 points generated along the element
+   * A vibration mode's shape along the member, in global axes, at nseg+1 points from its first node.
+   * @param mode a mode from ModalSolver
+   * @param nseg number of segments
    */
-  computeLocalEigenMode(lc: LoadCase, ntheig: number, nseg: number) {
-    const rl = this.computeEndDisplacementEigenMode(lc, ntheig);
+  computeGlobalModeShape(mode: Mode, nseg: number): { u: number[]; w: number[] } {
+    const rl = this.computeModeEndDisplacement(mode);
+    const { l, dx, dz } = this.computeGeo();
+    const c = dx / l;
+    const s = dz / l;
     const u: number[] = [];
     const w: number[] = [];
-
     for (let iseg = 0; iseg <= nseg; iseg++) {
-      const xl = iseg / nseg; // [0,1]
-      // components from end displacements
-      const n = this.computeEndShapes(xl);
-      const wl = n[0] * rl.get([1]) + n[1] * rl.get([2]) + n[2] * rl.get([4]) + n[3] * rl.get([5]);
-      const ul = (1 - xl) * rl.get([0]) + xl * rl.get([3]);
-      u.push(ul);
-      w.push(wl);
+      const xi = iseg / nseg;
+      const n = this.computeEndShapes(xi);
+      const wl = n[0] * rl[1] + n[1] * rl[2] + n[2] * rl[4] + n[3] * rl[5];
+      const ul = (1 - xi) * rl[0] + xi * rl[3];
+      u.push(ul * c - wl * s);
+      w.push(wl * c + ul * s);
     }
-    return { u: u, w: w };
-  }
-
-  /**
-   * Computes nseg+1 values of global deflections
-   * @param lc reference to load case
-   * @param ntheig n-th eigen value
-   * @param nseg deflection will be evaluated in nseg+1 points generated along the element
-   */
-  computeGlobalEigenMode(lc: LoadCase, ntheig: number, nseg: number) {
-    const ld = this.computeLocalEigenMode(lc, ntheig, nseg);
-    const geo = this.computeGeo();
-    const c: number = geo.dx / geo.l;
-    const s: number = geo.dz / geo.l;
-    const ug = [];
-    const wg = [];
-    for (let i = 0; i <= nseg; i++) {
-      ug.push(ld.u[i] * c - ld.w[i] * s);
-      wg.push(ld.w[i] * c + ld.u[i] * s);
-    }
-    return { u: ug, w: wg };
+    return { u, w };
   }
 
   /**

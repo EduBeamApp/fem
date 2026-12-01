@@ -2,6 +2,7 @@ import * as math from "mathjs";
 import { Domain } from "./Domain";
 import { DofID, LabelType } from ".";
 import { LoadCase } from "./LoadCase";
+import type { Mode } from "./ModalSolver";
 
 /**
  * "A class representing a FE node
@@ -76,10 +77,13 @@ export class Node {
     return math.subset(lc.r, math.index(cn));
   }
 
-  getEigenValueUnknowns(lc: LoadCase, dofs: Array<DofID>, ev: number) {
-    const cn = this.getLocationArray(dofs);
-
-    return math.subset(lc.eigenVectors[ev], math.index(cn));
+  /**
+   * The node's displacements in a vibration mode, in its own axes like getUnknowns.
+   * @param mode a mode from ModalSolver
+   * @param dofs the DOFs to read
+   */
+  getModeDisplacements(mode: Mode, dofs: Array<DofID>): number[] {
+    return this.getLocationArray(dofs).map((code) => mode.shape[code]);
   }
 
   /**

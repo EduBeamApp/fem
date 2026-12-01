@@ -75,7 +75,6 @@
     "@arethetypeswrong/cli": "^0.18.5",
     "@types/node": "^20.11.6",
     "@vitest/coverage-v8": "^1.6.1",
-    "luqr": "^0.3.0",
     "oxfmt": "^0.79.0",
     "oxlint": "^1.94.0",
     "publint": "^0.3.25",
