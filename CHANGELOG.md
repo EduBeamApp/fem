@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-01)
 
 - `ModalSolver`: natural frequencies and mode shapes of free vibration. The mass is placed like a
   load: point masses with `createNodalMass` [kg] and masses along members with `createBeamMass`
