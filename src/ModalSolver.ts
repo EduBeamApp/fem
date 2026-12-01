@@ -1,5 +1,5 @@
 import { Solver } from "./Solver";
-import { generalizedSymmetricEigen } from "./symmetricEigen";
+import { backSubstitute, cholesky, forwardSubstitute, generalizedSymmetricEigen } from "./symmetricEigen";
 
 /** A natural mode of free, undamped vibration. */
 export interface Mode {
@@ -18,16 +18,17 @@ export interface Mode {
 }
 
 /**
- * Natural frequencies and modes of free vibration: K x = omega^2 M x over the free DOFs. Supports
- * are held fixed; loads, temperatures and prescribed displacements play no part. Mass comes from the
- * materials' density `d` [kg/m3] and the cross sections' area.
+ * Natural frequencies and modes of free vibration, K x = omega^2 M x. The mass is only what the
+ * first load case places: point masses at nodes (`createNodalMass`) and masses along members
+ * (`createBeamMass`, a consistent mass matrix per member). Nothing comes from the materials'
+ * density. Supports are held; forces, temperatures and prescribed displacements play no part.
  *
- * The problem is solved directly and in full, so `modes` holds as many modes as there are free DOFs
- * with mass, lowest first. Only the lower ones are accurate: refine the members to trust more.
+ * DOFs without mass (a massless node, a rotation where no member carries mass) are condensed out
+ * statically: with no inertia of their own they follow the masses at every instant. So there are as
+ * many modes as free DOFs that carry mass, lowest first, and none without any mass. A member mass
+ * is one element per member; divide a member to describe its higher modes.
  */
 export class ModalSolver extends Solver {
-  /** A diagonal (lumped) mass matrix instead of the consistent one. */
-  lumpedMass = false;
   modes: Mode[] = [];
 
   /** Global stiffness and mass over all code numbers, free ones first. */
@@ -38,14 +39,14 @@ export class ModalSolver extends Solver {
 
     for (const el of this.domain.elements.values()) {
       const ke = el.computeStiffness().toArray() as number[][];
-      const me = el.computeMassMatrix(this.lumpedMass).toArray() as number[][];
       const loc: number[] = el.getLocationArray();
-      loc.forEach((r, i) => {
-        loc.forEach((c, j) => {
-          k[r][c] += ke[i][j];
-          m[r][c] += me[i][j];
-        });
-      });
+      loc.forEach((r, i) => loc.forEach((c, j) => (k[r][c] += ke[i][j])));
+    }
+    const { nodalMassList, elementMassList } = this.loadCases[0];
+    for (const mass of [...nodalMassList, ...elementMassList]) {
+      const me = mass.computeMassMatrix();
+      const loc = mass.getLocationArray();
+      loc.forEach((r, i) => loc.forEach((c, j) => (m[r][c] += me[i][j])));
     }
     return { k, m };
   }
@@ -55,30 +56,51 @@ export class ModalSolver extends Solver {
     if (!this.codeNumberGenerated) this.generateCodeNumbers();
     const { k, m } = this.assemble();
 
-    // A rotation that only hinged member ends meet (a pin-jointed truss) has neither stiffness nor
-    // mass; it takes no part in any mode and would make M singular, so it is left out.
-    const scale = Math.max(...Array.from({ length: this.neq }, (_, i) => Math.abs(m[i][i])), 0);
-    const active: number[] = [];
+    const masses: number[] = [];
+    const massless: number[] = [];
     for (let i = 0; i < this.neq; i++) {
-      if (m[i][i] > 1e-14 * scale) {
-        active.push(i);
-      } else if (k[i][i] !== 0) {
-        throw new RangeError("A free DOF has stiffness but no mass: check the materials' density");
+      // M is positive semidefinite: a zero on its diagonal means a zero row.
+      if (m[i][i] > 0) masses.push(i);
+      // A rotation only hinged member ends meet (a pin-jointed truss) has no stiffness at all and
+      // takes no part; condensing it would divide by zero.
+      else if (k[i].some((x) => x !== 0)) massless.push(i);
+    }
+    if (masses.length === 0) return;
+
+    const block = (rows: number[], cols: number[], a = k) => rows.map((r) => cols.map((c) => a[r][c]));
+    const kmm = block(masses, masses);
+    // x_s = -K_ss^-1 K_sm x_m, and the masses feel K* = K_mm - K_ms K_ss^-1 K_sm.
+    let follow: number[][] = [];
+    if (massless.length > 0) {
+      let l: number[][];
+      try {
+        l = cholesky(block(massless, massless));
+      } catch {
+        throw new RangeError("The structure is a mechanism where it carries no mass");
+      }
+      follow = backSubstitute(l, forwardSubstitute(l, block(massless, masses)));
+      const ksm = block(massless, masses);
+      for (let i = 0; i < masses.length; i++) {
+        for (let j = 0; j < masses.length; j++) {
+          let s = 0;
+          for (let r = 0; r < massless.length; r++) s += ksm[r][i] * follow[r][j];
+          kmm[i][j] -= s;
+        }
       }
     }
 
-    const sub = (a: number[][]) => active.map((r) => active.map((c) => a[r][c]));
-    const { values, vectors } = generalizedSymmetricEigen(sub(k), sub(m));
+    const { values, vectors } = generalizedSymmetricEigen(kmm, block(masses, masses, m));
 
     this.modes = values.map((lambda, i) => {
       // A mechanism comes out at (numerically) zero, possibly a hair below it.
       const omega = Math.sqrt(Math.max(lambda, 0));
       const frequency = omega / (2 * Math.PI);
       const shape = Array.from({ length: this.neq + this.pneq }, () => 0);
-      const vector = vectors[i];
-      const largest = vector.reduce((best, x) => (Math.abs(x) > Math.abs(best) ? x : best), 0);
-      const sign = largest < 0 ? -1 : 1;
-      active.forEach((code, j) => (shape[code] = sign * vector[j]));
+      const xm = vectors[i];
+      masses.forEach((code, j) => (shape[code] = xm[j]));
+      massless.forEach((code, r) => (shape[code] = -follow[r].reduce((s, f, j) => s + f * xm[j], 0)));
+      const largest = shape.reduce((best, x) => (Math.abs(x) > Math.abs(best) ? x : best), 0);
+      if (largest < 0) shape.forEach((x, j) => (shape[j] = -x));
       return { omega, frequency, period: 1 / frequency, shape };
     });
   }

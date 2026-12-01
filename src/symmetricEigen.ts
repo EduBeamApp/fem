@@ -207,17 +207,18 @@ export function generalizedSymmetricEigen(
   const c = forwardSubstitute(l, transpose(forwardSubstitute(l, k)));
 
   const { values, vectors } = symmetricEigen(c);
-  return { values, vectors: vectors.map((vec) => backSubstituteTransposed(l, vec)) };
+  return { values, vectors: transpose(backSubstitute(l, transpose(vectors))) };
 }
 
 /** Lower triangular L with L L^T = a; throws unless a is positive definite. */
-function cholesky(a: readonly (readonly number[])[]): number[][] {
+export function cholesky(a: readonly (readonly number[])[]): number[][] {
   const n = a.length;
   const l = a.map(() => Array.from({ length: n }, () => 0));
   for (let j = 0; j < n; j++) {
     let sum = a[j][j];
     for (let k = 0; k < j; k++) sum -= l[j][k] * l[j][k];
-    if (!(sum > 0)) throw new RangeError("The mass matrix is not positive definite");
+    // Relative to the diagonal: a singular matrix leaves round-off here, not an exact zero.
+    if (!(sum > 1e-11 * a[j][j])) throw new RangeError("The matrix is not positive definite");
     const ljj = Math.sqrt(sum);
     l[j][j] = ljj;
     for (let i = j + 1; i < n; i++) {
@@ -230,7 +231,7 @@ function cholesky(a: readonly (readonly number[])[]): number[][] {
 }
 
 /** L^-1 B, a row at a time, so every step runs along contiguous rows. */
-function forwardSubstitute(l: readonly (readonly number[])[], b: readonly (readonly number[])[]): number[][] {
+export function forwardSubstitute(l: readonly (readonly number[])[], b: readonly (readonly number[])[]): number[][] {
   const x: number[][] = [];
   for (let i = 0; i < l.length; i++) {
     const row = Array.from(b[i]);
@@ -246,14 +247,20 @@ function forwardSubstitute(l: readonly (readonly number[])[], b: readonly (reado
   return x;
 }
 
-/** x = L^-T y. */
-function backSubstituteTransposed(l: readonly (readonly number[])[], y: readonly number[]): number[] {
+/** L^-T Y, a row at a time like forwardSubstitute. */
+export function backSubstitute(l: readonly (readonly number[])[], y: readonly (readonly number[])[]): number[][] {
   const n = l.length;
-  const x = Array.from(y);
+  const x: number[][] = Array.from({ length: n });
   for (let i = n - 1; i >= 0; i--) {
-    let s = x[i];
-    for (let k = i + 1; k < n; k++) s -= l[k][i] * x[k];
-    x[i] = s / l[i][i];
+    const row = Array.from(y[i]);
+    for (let k = i + 1; k < n; k++) {
+      const lki = l[k][i];
+      if (lki === 0) continue;
+      const xk = x[k];
+      for (let j = 0; j < row.length; j++) row[j] -= lki * xk[j];
+    }
+    for (let j = 0; j < row.length; j++) row[j] /= l[i][i];
+    x[i] = row;
   }
   return x;
 }

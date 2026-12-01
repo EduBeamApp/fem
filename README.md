@@ -47,7 +47,9 @@ beam.computeShearForceAt(lc, 0); // 36000 N, qL/2
 import { ModalSolver } from "@edubeam/fem";
 
 const modal = new ModalSolver();
-// ...the same materials (with density d), cross sections, nodes and members as above
+// ...nodes, members, materials and cross sections as above, then the masses:
+modal.loadCases[0].createNodalMass("b", 500); // kg at a node
+modal.loadCases[0].createBeamMass("1", 22.4); // kg/m along a member
 modal.solve();
 
 const [first] = modal.modes; // lowest first
@@ -55,8 +57,8 @@ first.frequency; // Hz; also omega [rad/s] and period [s]
 beam.computeGlobalModeShape(first, 10); // { u, w } at 11 points along the member
 ```
 
-Mass comes from each material's density and each cross section's area: a consistent mass matrix
-by default, or a lumped one with `modal.lumpedMass = true`. Supports are held; loads play no part.
+The mass is only what you place; nothing comes from the materials' density. Supports are held, and
+forces play no part.
 
 The model lies in the x–z plane with z pointing down; sagging moments are positive; positions
 along a member are in metres from its first node.

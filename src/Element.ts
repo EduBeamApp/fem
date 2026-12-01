@@ -64,13 +64,6 @@ export abstract class Element {
    */
   computeStiffness(): any {}
   /**
-   * Computes global mass matrix of element
-   * @param lumped a diagonal (lumped) mass matrix instead of the consistent one
-   */
-  computeMassMatrix(lumped?: boolean): math.Matrix {
-    return math.matrix();
-  }
-  /**
    * Returns element code numbers
    */
   getLocationArray(): any {}

@@ -4,6 +4,8 @@ import { BeamElementUniformEdgeLoad } from "./BeamElementUniformEdgeLoad";
 import { BeamElementTrapezoidalEdgeLoad } from "./BeamElementTrapezoidalEdgeLoad";
 import { Domain } from "./Domain";
 import { NodalLoad } from "./NodalLoad";
+import { NodalMass } from "./NodalMass";
+import { BeamMass } from "./BeamMass";
 import { PrescribedDisplacement } from "./PrescribedDisplacement";
 import { BeamConcentratedLoad, DofID, LabelType } from ".";
 import { EnumDictionary } from ".";
@@ -21,6 +23,9 @@ export class LoadCase {
   nodalLoadList = new Array<NodalLoad>();
   elementLoadList = new Array<BeamElementLoad>();
   prescribedBC = new Array<PrescribedDisplacement>();
+  /** Masses, which only ModalSolver reads: point masses at nodes and masses along members. */
+  nodalMassList = new Array<NodalMass>();
+  elementMassList = new Array<BeamMass>();
   // solution vector
   r: math.Matrix = math.zeros(0) as math.Matrix;
   // vector of reactions
@@ -53,6 +58,18 @@ export class LoadCase {
   createNodalLoad(node: LabelType, values: EnumDictionary<DofID, number> = {}, lcs = false) {
     const ans = new NodalLoad(node, this.domain, values, lcs);
     this.nodalLoadList.push(ans);
+    return ans;
+  }
+
+  createNodalMass(node: LabelType, mass: number) {
+    const ans = new NodalMass(node, this.domain, mass);
+    this.nodalMassList.push(ans);
+    return ans;
+  }
+
+  createBeamMass(elem: LabelType, massPerLength: number) {
+    const ans = new BeamMass(elem, this.domain, massPerLength);
+    this.elementMassList.push(ans);
     return ans;
   }
 

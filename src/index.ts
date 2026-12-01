@@ -21,6 +21,8 @@ export * from "./Element";
 export * from "./Beam2D";
 export * from "./Load";
 export * from "./NodalLoad";
+export * from "./NodalMass";
+export * from "./BeamMass";
 export * from "./BeamElementLoad";
 export * from "./BeamConcentratedLoad";
 export * from "./BeamElementUniformEdgeLoad";

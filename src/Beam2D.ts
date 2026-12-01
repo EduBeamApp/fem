@@ -276,23 +276,14 @@ export class Beam2D extends Element {
   }
 
   /**
-   * Local mass matrix, from the translational inertia rho*A only (rotary inertia is left out, as is
-   * usual for frames). The consistent one integrates the member's own displacement shapes, so it
-   * follows the stiffness: the classic 156/22/54/13 matrix for a slender member, the Timoshenko
-   * shapes for a deep one, and at a hinge the shape the stiffness condensed the end rotation into.
-   * @param lumped half the mass at each end, plus a small rotational inertia (rho*A*l^3/78)
+   * Local consistent mass matrix of a mass spread evenly along the member (translational inertia
+   * only). It integrates the member's own displacement shapes, so it follows the stiffness: the
+   * classic 156/22/54/13 matrix for a slender member, the Timoshenko shapes for a deep one, and at a
+   * hinge the shape the stiffness condensed the end rotation into.
+   * @param massPerLength [kg/m]
    */
-  computeLocalMassMatrix(lumped = false): math.Matrix {
-    const l = this.computeGeo().l;
-    const mass = this.getMaterial().d * this.getCS().a * l;
-
-    if (lumped) {
-      const r = (mass * l * l) / 78;
-      // A hinged end's rotation is not the node's: the member puts no rotational inertia on it.
-      const diagonal = [mass / 2, mass / 2, this.hinges[0] ? 0 : r, mass / 2, mass / 2, this.hinges[1] ? 0 : r];
-      return math.diag(diagonal) as math.Matrix;
-    }
-
+  computeLocalMassMatrix(massPerLength: number): math.Matrix {
+    const mass = massPerLength * this.computeGeo().l;
     // Products of the cubic shapes are of degree 6, which 4-point Gauss integrates exactly.
     const m = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => 0));
     for (const [xi, weight] of GAUSS_4) {
@@ -320,6 +311,15 @@ export class Beam2D extends Element {
   }
 
   /**
+   * Mass matrix in global axes, see computeLocalMassMatrix.
+   * @param massPerLength [kg/m]
+   */
+  computeMassMatrix(massPerLength: number): math.Matrix {
+    const t = this.computeT();
+    return math.multiply(math.multiply(math.transpose(t), this.computeLocalMassMatrix(massPerLength)), t);
+  }
+
+  /**
    * Evaluate element stiffness matrix in global c.s.
    */
   computeStiffness() {
@@ -327,15 +327,6 @@ export class Beam2D extends Element {
     const t = this.computeT();
     const k = math.multiply(math.multiply(math.transpose(t), kl.answer), t);
     return k;
-  }
-
-  /**
-   * Mass matrix in global axes.
-   * @param lumped see computeLocalMassMatrix
-   */
-  computeMassMatrix(lumped = false): math.Matrix {
-    const t = this.computeT();
-    return math.multiply(math.multiply(math.transpose(t), this.computeLocalMassMatrix(lumped)), t);
   }
 
   /**

@@ -1,16 +1,16 @@
 # Changelog
 
-## 0.3.2 (unreleased)
+## 0.4.0 (unreleased)
 
-- `ModalSolver`: natural frequencies and mode shapes of free vibration, checked against closed-form
-  frequencies of bars and beams (cantilever, simply supported, fixed, with a hinge, and a deep
-  Timoshenko beam). Each mode gives `omega`, `frequency`, `period` and a mass-normalized `shape`;
-  `Beam2D.computeGlobalModeShape` and `Node.getModeDisplacements` read it.
-- The member mass matrix is integrated from the member's own deflected shapes, so it now accounts
-  for shear deformation and for hinges, which a pin-jointed truss is built from.
+- `ModalSolver`: natural frequencies and mode shapes of free vibration. The mass is placed like a
+  load: point masses with `createNodalMass` [kg] and masses along members with `createBeamMass`
+  [kg/m]; nothing comes from the materials' density. Each mode gives `omega`, `frequency`, `period`
+  and a mass-normalized `shape`, which `Beam2D.computeGlobalModeShape` and
+  `Node.getModeDisplacements` read. Checked against hand calculations (masses on cantilevers,
+  beams, frames and trusses) and closed-form frequencies of beams with their own mass.
 - Removed what the old, never exported eigenvalue solver left behind: `LoadCase.eigenNumbers`,
   `LoadCase.eigenVectors`, `Node.getEigenValueUnknowns`, the `Beam2D` `*EigenMode` methods and
-  `Beam2D.diagonalMassMatrix` (now `ModalSolver.lumpedMass`).
+  `Beam2D.diagonalMassMatrix`.
 - The build is named after the package: `dist/fem.js` and `dist/fem.umd.cjs` instead of `ts-fem.*`, and a
   `<script>` tag defines `window.EduBeamFem` instead of `window["ts-fem"]`. Imports of `@edubeam/fem` are
   unchanged.
